@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Shield, Upload, List } from 'lucide-react';
@@ -8,6 +8,8 @@ import { ThemeToggle } from './ThemeToggle';
 import Footer from './Footer';
 import UploadForm from './UploadForm';
 import FileList from './FileList';
+import { wsClient, type FileData } from '@/lib/websocket';
+import { useToast } from '@/hooks/use-toast';
 
 interface User {
   uid: string;
@@ -24,40 +26,52 @@ interface LayoutProps {
 export default function Layout({ className }: LayoutProps) {
   const [user, setUser] = useState<User | null>(null);
   const [activeTab, setActiveTab] = useState('dashboard');
+  const [files, setFiles] = useState<FileData[]>([]);
+  const { toast } = useToast();
 
-  // Mock data for demonstration
-  const mockFiles = [
-    {
-      id: '1',
-      username: 'Alice Johnson',
-      originalFilename: 'presentation.pdf',
-      mimetype: 'application/pdf',
-      size: 2450000,
-      timestamp: new Date(Date.now() - 1000 * 60 * 30),
-      ownerUid: 'user1',
-      isOwner: user?.uid === 'user1'
-    },
-    {
-      id: '2',
-      username: 'Bob Smith',
-      originalFilename: 'vacation-photos.zip',
-      mimetype: 'application/zip',
-      size: 15700000,
-      timestamp: new Date(Date.now() - 1000 * 60 * 60 * 2),
-      ownerUid: 'user2',
-      isOwner: user?.uid === 'user2'
-    },
-    {
-      id: '3',
-      username: user?.displayName || 'You',
-      originalFilename: 'demo-video.mp4',
-      mimetype: 'video/mp4',
-      size: 45200000,
-      timestamp: new Date(Date.now() - 1000 * 60 * 60 * 24),
-      ownerUid: user?.uid || 'user1',
-      isOwner: true
+  // Convert FileData to the format expected by FileList component
+  const convertedFiles = files.map(file => ({
+    ...file,
+    isOwner: user?.uid === file.ownerUid
+  }));
+
+  useEffect(() => {
+    // Set up WebSocket callbacks
+    wsClient.setOnFilesUpdate((newFiles) => {
+      setFiles(newFiles);
+    });
+
+    wsClient.setOnFileUpload((file) => {
+      toast({
+        title: "File uploaded successfully",
+        description: `${file.originalFilename} by ${file.username || 'Anonymous'}`
+      });
+    });
+
+    wsClient.setOnFileDelete((fileId) => {
+      toast({
+        title: "File deleted",
+        description: "File has been removed from all clients"
+      });
+    });
+
+    wsClient.setOnError((message) => {
+      toast({
+        title: "Error",
+        description: message,
+        variant: "destructive"
+      });
+    });
+
+    // Authenticate user when they sign in
+    if (user) {
+      wsClient.authenticate(user.uid);
     }
-  ];
+
+    return () => {
+      // Cleanup if needed
+    };
+  }, [user, toast]);
 
   const handleSignIn = async () => {
     console.log('Signing in anonymously');
@@ -78,30 +92,109 @@ export default function Layout({ className }: LayoutProps) {
     setUser(null);
   };
 
-  const handleFileUpload = (file: File, pattern: number[], passphrase?: string, username?: string) => {
-    console.log('File upload:', {
-      fileName: file.name,
-      fileSize: file.size,
-      username,
-      pattern,
-      hasPassphrase: !!passphrase
-    });
-    
-    // After upload simulation, switch to dashboard
-    setTimeout(() => {
-      setActiveTab('dashboard');
-    }, 3000);
+  const handleFileUpload = async (file: File, pattern: number[], passphrase?: string, username?: string) => {
+    if (!user) {
+      toast({
+        title: "Error",
+        description: "Please sign in to upload files",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    try {
+      // Convert file to base64
+      const fileData = await fileToBase64(file);
+      
+      // Upload file via WebSocket
+      wsClient.uploadFile({
+        ownerUid: user.uid,
+        username: username || (user.isAnonymous ? 'Anonymous' : user.displayName),
+        originalFilename: file.name,
+        mimetype: file.type || 'application/octet-stream',
+        size: file.size,
+        fileData
+      });
+
+      // Switch to dashboard after upload
+      setTimeout(() => {
+        setActiveTab('dashboard');
+      }, 1000);
+    } catch (error) {
+      console.error('Error uploading file:', error);
+      toast({
+        title: "Upload Error",
+        description: "Failed to upload file",
+        variant: "destructive"
+      });
+    }
   };
 
   const handleDownload = (fileId: string) => {
-    console.log('Download file:', fileId);
-    // Simulate pattern/passphrase prompt for decryption
-    alert('In a real app, this would prompt for pattern/passphrase to decrypt the file');
+    wsClient.setOnFileDownload((file) => {
+      try {
+        // Convert base64 back to blob and download
+        const byteCharacters = atob(file.fileData);
+        const byteNumbers = new Array(byteCharacters.length);
+        for (let i = 0; i < byteCharacters.length; i++) {
+          byteNumbers[i] = byteCharacters.charCodeAt(i);
+        }
+        const byteArray = new Uint8Array(byteNumbers);
+        const blob = new Blob([byteArray], { type: file.mimetype });
+        
+        // Create download link
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = file.originalFilename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+
+        toast({
+          title: "Download Complete",
+          description: `Downloaded ${file.originalFilename}`
+        });
+      } catch (error) {
+        console.error('Error downloading file:', error);
+        toast({
+          title: "Download Error",
+          description: "Failed to download file",
+          variant: "destructive"
+        });
+      }
+    });
+
+    wsClient.downloadFile(fileId);
   };
 
   const handleDelete = (fileId: string) => {
-    console.log('Delete file:', fileId);
-    // In real app, this would delete from Firebase
+    if (!user) {
+      toast({
+        title: "Error",
+        description: "Please sign in to delete files",
+        variant: "destructive"
+      });
+      return;
+    }
+
+    wsClient.deleteFile(fileId, user.uid);
+  };
+
+  // Helper function to convert file to base64
+  const fileToBase64 = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.readAsDataURL(file);
+      reader.onload = () => {
+        const result = reader.result as string;
+        // Remove the data:type/subtype;base64, prefix
+        const base64 = result.split(',')[1];
+        resolve(base64);
+      };
+      reader.onerror = error => reject(error);
+    });
   };
 
   return (
@@ -224,7 +317,7 @@ export default function Layout({ className }: LayoutProps) {
               </div>
               
               <FileList
-                files={mockFiles}
+                files={convertedFiles}
                 currentUserId={user.uid}
                 onDownload={handleDownload}
                 onDelete={handleDelete}
