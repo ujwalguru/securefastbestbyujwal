@@ -29,13 +29,9 @@ interface User {
 export default function AuthButtonExample() {
   const [user, setUser] = useState<User | null>(null);
 
-  const handleSignIn = (method: 'google' | 'anonymous') => {
-    console.log(`Signing in with ${method}`);
-    if (method === 'google') {
-      setUser(mockUser);
-    } else {
-      setUser(mockAnonymousUser);
-    }
+  const handleSignIn = () => {
+    console.log('Signing in anonymously');
+    setUser(mockAnonymousUser);
   };
 
   const handleSignOut = () => {

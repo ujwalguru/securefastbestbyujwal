@@ -3,7 +3,7 @@ import type { ReactNode } from "react"
 
 interface ThemeProviderProps {
   children: ReactNode;
-  attribute?: "class" | "data-theme" | string;
+  attribute?: "class" | "data-theme";
   defaultTheme?: string;
   enableSystem?: boolean;
 }

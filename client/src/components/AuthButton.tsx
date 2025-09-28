@@ -22,7 +22,7 @@ interface User {
 
 interface AuthButtonProps {
   user?: User | null;
-  onSignIn?: (method: 'google' | 'anonymous') => void;
+  onSignIn?: () => void;
   onSignOut?: () => void;
   className?: string;
 }
@@ -35,12 +35,12 @@ export default function AuthButton({
 }: AuthButtonProps) {
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleSignIn = async (method: 'google' | 'anonymous') => {
+  const handleSignIn = async () => {
     setIsLoading(true);
-    console.log(`Signing in with ${method}`);
+    console.log('Signing in anonymously');
     
     if (onSignIn) {
-      await onSignIn(method);
+      await onSignIn();
     }
     
     setIsLoading(false);
@@ -74,22 +74,12 @@ export default function AuthButton({
     return (
       <div className={cn("flex items-center gap-2", className)}>
         <Button
-          onClick={() => handleSignIn('google')}
-          disabled={isLoading}
-          data-testid="button-signin-google"
-        >
-          <LogIn className="w-4 h-4 mr-2" />
-          Sign in with Google
-        </Button>
-        
-        <Button
-          variant="outline"
-          onClick={() => handleSignIn('anonymous')}
+          onClick={handleSignIn}
           disabled={isLoading}
           data-testid="button-signin-anonymous"
         >
           <UserPlus className="w-4 h-4 mr-2" />
-          Continue as Guest
+          Start Sharing Files
         </Button>
       </div>
     );

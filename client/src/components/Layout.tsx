@@ -59,27 +59,18 @@ export default function Layout({ className }: LayoutProps) {
     }
   ];
 
-  const handleSignIn = async (method: 'google' | 'anonymous') => {
-    console.log(`Signing in with ${method}`);
+  const handleSignIn = async () => {
+    console.log('Signing in anonymously');
     
-    // Simulate sign in
-    if (method === 'google') {
-      setUser({
-        uid: 'user1',
-        displayName: 'John Doe',
-        email: 'john.doe@example.com',
-        photoURL: undefined,
-        isAnonymous: false
-      });
-    } else {
-      setUser({
-        uid: 'anon123',
-        displayName: '',
-        email: undefined,
-        photoURL: undefined,
-        isAnonymous: true
-      });
-    }
+    // Generate unique anonymous user ID
+    const uid = 'anon_' + Math.random().toString(36).substr(2, 9);
+    setUser({
+      uid,
+      displayName: '',
+      email: undefined,
+      photoURL: undefined,
+      isAnonymous: true
+    });
   };
 
   const handleSignOut = async () => {
@@ -159,7 +150,7 @@ export default function Layout({ className }: LayoutProps) {
               </CardHeader>
               <CardContent className="space-y-4">
                 <p className="text-muted-foreground">
-                  Sign in to start sharing files securely
+                  Start sharing files securely with anonymous access
                 </p>
                 <div className="flex flex-col gap-2">
                   <AuthButton 
