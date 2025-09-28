@@ -1,0 +1,89 @@
+I want you to generate a full, runnable web application on Replit that implements a secure, pattern/passphrase-protected file sharing service. The project must be ready-to-run on Replit (include a .replit file or start commands) and must include the features below.
+
+=== CORE FUNCTIONALITY (existing + new) ===
+1. Frontend
+- Tech: React + Vite + TypeScript.
+- Styling: Tailwind CSS configured for a **dark purple theme** (#4B0082 / #6A0DAD) and modern UI animations.
+- Footer: visible on all pages with text **"Made by Ujwal Guru"**.
+
+2. File support
+- Accept any file type (images, PDFs, videos, arbitrary files).
+- Read file as bytes (Uint8Array) and encrypt/decrypt raw bytes — file-type agnostic.
+- Store original filename and mimetype in package header.
+
+3. Security & Crypto
+- Pattern UI: Android-style 3×3 pattern component. Also allow optional passphrase.
+- Key derivation: PBKDF2-HMAC-SHA256 (16-byte salt, >=200k iterations) with optional Argon2 fallback.
+- Encryption: AES-GCM (12-byte IV) using Web Crypto API.
+- Package format (.enc): 4-byte header length + header JSON (version, username, originalFilename, mimetype, salt, iv, kdf, iterations, alg, uploadTimestamp, size) + ciphertext.
+- **Pattern/passphrase never sent to server** — all decryptions happen client-side.
+
+4. Realtime sharing & metadata
+- Use Firebase: Firestore (metadata) + Storage (file bytes).
+- After upload, save metadata doc in `files` collection: { ownerUid, username, originalFilename, mimetype, size, storagePath, downloadUrl, timestamp }.
+- Frontend subscribes to Firestore realtime listener so other devices immediately see new uploads.
+
+5. Authentication & ownership (NEW — required for secure delete)
+- Integrate Firebase Authentication (allow Google Sign-In and Anonymous Sign-In).
+- When a user uploads a file, record `ownerUid = currentUser.uid` in metadata.
+- The dashboard UI shows which files the current user **owns** vs others.
+- Only the owner sees a **Delete** button for their files.
+
+6. Delete flow (NEW — secure & realtime)
+- Delete button opens a confirmation modal (“Delete this file? This will remove the file and metadata for everyone.”).
+- On confirm:
+  - Client calls a secure deletion function:
+    - Option A (simple): client deletes Storage object via Firebase Storage SDK and then deletes Firestore doc (requires Storage & Firestore rules that allow owner to delete).
+    - Option B (recommended for security): call a Firebase Cloud Function (admin) endpoint `/deleteFile` that:
+      - verifies the requestor’s Firebase ID token,
+      - checks metadata ownerUid matches the token UID,
+      - deletes the Storage object and the Firestore doc atomically.
+  - After deletion, Firestore listener updates all clients and the file disappears from lists.
+- README must include guidance for configuring Firebase security rules and Cloud Function if used (sample rules and function code).
+
+7. Receiver dashboard / UI
+- File list table: **Username | Filename | Type | Size | Timestamp | Actions (Download, if owner: Delete)**.
+- Table supports search/filter and sorts by time.
+- Clicking Download: get `.enc`, prompt for pattern/passphrase, decrypt client-side, preview or download decrypted file.
+- Animated row insertion and deletion when metadata changes.
+
+8. Upload UI
+- File input / drag & drop, username input, pattern UI / passphrase option.
+- Pattern-strength hint and warnings for weak patterns.
+- Encrypt client-side, upload `.enc` to Storage with a generated storagePath, write Firestore metadata (including ownerUid).
+- Show upload progress and final download URL with copy button.
+
+9. Developer deliverables
+- Full project files: frontend `/src`, package.json, tailwind.config.js, vite config, `.replit`.
+- `src/crypto.ts` with:
+  - `deriveKeyFromPattern(pattern, salt, iter)`, `encryptFile`, `decryptFile`, `packageFile`, `parsePackage`.
+- `src/components/PatternLock.tsx`, `UploadForm.tsx`, `FileList.tsx` (with Delete action and confirmation modal).
+- Firebase integration: `src/firebase.ts` and sample Cloud Function `functions/deleteFile.ts` (optional recommended).
+- `.env.example` and README with step-by-step Firebase setup:
+  - Enable Firestore & Storage, configure Storage rules (or Cloud Function approach), enable Auth providers (Google + Anonymous), and add Replit Secrets.
+  - Sample Firestore security rules that only allow doc delete if `request.auth.uid == resource.data.ownerUid`.
+  - Sample Storage rules to restrict deletes to owner UIDs (or instruct use of Cloud Function admin delete).
+- README must explain:
+  - How delete works, which approach is used (client delete vs Cloud Function), and why verifying owner server-side is safer.
+  - How to run on Replit and where to put Firebase config.
+  - Security notes: offline brute-force risk, recommend passphrase for sensitive files.
+
+10. Testing & error handling
+- Clear errors for permission denied, deletion failures, wrong pattern, malformed files.
+- Progress indicators for upload/download/delete operations.
+- Unit tests for crypto roundtrip.
+
+=== REPLIT-SPECIFIC NOTES ===
+- Include `.replit` to run the frontend dev server (`npm run dev`).
+- Provide instructions to add Firebase config via Replit Secrets (do not hardcode keys).
+
+=== UX & THEME ===
+- Dark purple theme, smooth gradients, animated pattern drawing, hover/click transitions.
+- Confirmation modal for delete and toast notifications for successful/failed delete.
+- Footer: **"Made by Ujwal Guru"** visible on all pages.
+
+=== FINAL DELIVERY ===
+- Produce the full repository contents as code blocks (or zipped project) and a README that explains how to configure Firebase, enable Auth, and choose between client-side delete vs Cloud Function delete.
+- Ensure deletion is secure: owner-only and reflected in realtime for all users.
+
+Generate the full project now, ready to run on Replit. Thank you.
