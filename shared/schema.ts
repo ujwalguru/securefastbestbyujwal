@@ -16,7 +16,7 @@ export const files = pgTable("files", {
   originalFilename: text("original_filename").notNull(),
   mimetype: text("mimetype").notNull(),
   size: integer("size").notNull(),
-  fileData: text("file_data").notNull(), // Base64 encoded file data
+  encryptedData: text("encrypted_data").notNull(), // Encrypted file data (JSON string)
   uploadTimestamp: timestamp("upload_timestamp").notNull().default(sql`now()`),
 });
 
@@ -31,7 +31,7 @@ export const insertFileSchema = createInsertSchema(files).pick({
   originalFilename: true,
   mimetype: true,
   size: true,
-  fileData: true,
+  encryptedData: true,
 });
 
 export type InsertUser = z.infer<typeof insertUserSchema>;

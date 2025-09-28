@@ -6,7 +6,8 @@ import type { File } from '@shared/schema';
 interface ClientConnection {
   id: string;
   ws: WebSocket;
-  userId?: string;
+  userId: string; // Server-assigned secure user ID
+  isAuthenticated: boolean;
 }
 
 class FileShareWebSocketServer {
@@ -21,13 +22,23 @@ class FileShareWebSocketServer {
 
     this.wss.on('connection', (ws, req) => {
       const clientId = this.generateClientId();
+      const serverUserId = this.generateSecureUserId();
       const client: ClientConnection = {
         id: clientId,
-        ws
+        ws,
+        userId: serverUserId,
+        isAuthenticated: false
       };
 
       this.clients.set(clientId, client);
-      console.log(`WebSocket client connected: ${clientId}`);
+      console.log(`WebSocket client connected: ${clientId}, assigned userId: ${serverUserId}`);
+
+      // Send authentication response with server-assigned userId
+      ws.send(JSON.stringify({
+        type: 'auth_response',
+        userId: serverUserId,
+        clientId: clientId
+      }));
 
       // Send initial files list
       this.sendInitialFiles(client);
@@ -61,6 +72,10 @@ class FileShareWebSocketServer {
     return 'client_' + Math.random().toString(36).substr(2, 9);
   }
 
+  private generateSecureUserId(): string {
+    return 'user_' + Math.random().toString(36).substr(2, 12) + '_' + Date.now();
+  }
+
   private async sendInitialFiles(client: ClientConnection) {
     try {
       const files = await storage.getAllFiles();
@@ -85,20 +100,42 @@ class FileShareWebSocketServer {
 
   private async handleMessage(client: ClientConnection, data: any) {
     switch (data.type) {
-      case 'auth':
-        client.userId = data.userId;
-        console.log(`Client ${client.id} authenticated as user ${data.userId}`);
+      case 'auth_confirm':
+        // Client confirms they received their userId
+        client.isAuthenticated = true;
+        console.log(`Client ${client.id} authenticated with userId: ${client.userId}`);
         break;
 
       case 'upload_file':
+        if (!client.isAuthenticated) {
+          client.ws.send(JSON.stringify({ 
+            type: 'error', 
+            message: 'Not authenticated' 
+          }));
+          return;
+        }
         await this.handleFileUpload(client, data);
         break;
 
       case 'delete_file':
+        if (!client.isAuthenticated) {
+          client.ws.send(JSON.stringify({ 
+            type: 'error', 
+            message: 'Not authenticated' 
+          }));
+          return;
+        }
         await this.handleFileDelete(client, data);
         break;
 
       case 'download_file':
+        if (!client.isAuthenticated) {
+          client.ws.send(JSON.stringify({ 
+            type: 'error', 
+            message: 'Not authenticated' 
+          }));
+          return;
+        }
         await this.handleFileDownload(client, data);
         break;
 
@@ -112,15 +149,16 @@ class FileShareWebSocketServer {
 
   private async handleFileUpload(client: ClientConnection, data: any) {
     try {
-      const { ownerUid, username, originalFilename, mimetype, size, fileData } = data;
+      const { username, originalFilename, mimetype, size, encryptedData } = data;
 
+      // Use server-assigned userId as owner
       const file = await storage.createFile({
-        ownerUid,
+        ownerUid: client.userId,
         username,
         originalFilename,
         mimetype,
         size,
-        fileData
+        encryptedData
       });
 
       // Broadcast new file to all connected clients
@@ -151,7 +189,7 @@ class FileShareWebSocketServer {
 
   private async handleFileDelete(client: ClientConnection, data: any) {
     try {
-      const { fileId, userId } = data;
+      const { fileId } = data;
 
       // Get file to check ownership
       const file = await storage.getFile(fileId);
@@ -163,8 +201,8 @@ class FileShareWebSocketServer {
         return;
       }
 
-      // Check if user is owner
-      if (file.ownerUid !== userId) {
+      // Check if user is owner using server-assigned userId
+      if (file.ownerUid !== client.userId) {
         client.ws.send(JSON.stringify({
           type: 'error',
           message: 'Unauthorized: You can only delete your own files'
@@ -210,7 +248,7 @@ class FileShareWebSocketServer {
         return;
       }
 
-      // Send file data to requesting client
+      // Send encrypted file data to requesting client
       client.ws.send(JSON.stringify({
         type: 'file_download',
         file: {
@@ -218,7 +256,7 @@ class FileShareWebSocketServer {
           originalFilename: file.originalFilename,
           mimetype: file.mimetype,
           size: file.size,
-          fileData: file.fileData
+          encryptedData: file.encryptedData
         }
       }));
 

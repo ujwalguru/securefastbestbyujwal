@@ -9,12 +9,11 @@ interface FileData {
 }
 
 interface FileUploadData {
-  ownerUid: string;
   username?: string;
   originalFilename: string;
   mimetype: string;
   size: number;
-  fileData: string; // Base64 encoded
+  encryptedData: string; // JSON string of encrypted file data
 }
 
 interface WebSocketMessage {
@@ -25,7 +24,7 @@ interface WebSocketMessage {
 type FileUpdateCallback = (files: FileData[]) => void;
 type FileUploadCallback = (file: FileData) => void;
 type FileDeleteCallback = (fileId: string) => void;
-type FileDownloadCallback = (file: { id: string; originalFilename: string; mimetype: string; size: number; fileData: string }) => void;
+type FileDownloadCallback = (file: { id: string; originalFilename: string; mimetype: string; size: number; encryptedData: string }) => void;
 type ErrorCallback = (message: string) => void;
 
 class FileShareWebSocketClient {
@@ -35,6 +34,7 @@ class FileShareWebSocketClient {
   private maxReconnectAttempts = 5;
   private reconnectDelay = 1000;
   private userId: string | null = null;
+  private isAuthenticated = false;
 
   // Callbacks
   private onFilesUpdate: FileUpdateCallback | null = null;
@@ -57,11 +57,7 @@ class FileShareWebSocketClient {
       this.ws.onopen = () => {
         console.log('WebSocket connected');
         this.reconnectAttempts = 0;
-        
-        // Authenticate if we have a user ID
-        if (this.userId) {
-          this.authenticate(this.userId);
-        }
+        // Authentication happens automatically when server sends auth_response
       };
 
       this.ws.onmessage = (event) => {
@@ -103,6 +99,19 @@ class FileShareWebSocketClient {
 
   private handleMessage(message: WebSocketMessage) {
     switch (message.type) {
+      case 'auth_response':
+        // Server assigned us a secure userId
+        this.userId = message.userId;
+        this.isAuthenticated = false;
+        console.log('Received server-assigned userId:', this.userId);
+        
+        // Confirm authentication
+        this.send({
+          type: 'auth_confirm'
+        });
+        this.isAuthenticated = true;
+        break;
+
       case 'initial_files':
         this.files = message.files.map((file: any) => ({
           ...file,
