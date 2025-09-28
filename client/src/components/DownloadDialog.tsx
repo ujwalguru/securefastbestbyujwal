@@ -130,8 +130,7 @@ export default function DownloadDialog({
               <Label className="text-sm font-medium">Draw Pattern</Label>
               <div className="flex justify-center">
                 <PatternLock
-                  onPatternChange={setPattern}
-                  size="sm"
+                  onPatternComplete={setPattern}
                   data-testid="pattern-lock-download"
                 />
               </div>

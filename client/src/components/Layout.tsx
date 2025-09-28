@@ -109,6 +109,17 @@ export default function Layout({ className }: LayoutProps) {
       return;
     }
 
+    // Check file size limit (50MB)
+    const maxFileSize = 50 * 1024 * 1024; // 50MB
+    if (file.size > maxFileSize) {
+      toast({
+        title: "File Too Large",
+        description: "File size must be less than 50MB",
+        variant: "destructive"
+      });
+      return;
+    }
+
     // Check if encryption is supported
     if (!FileEncryption.isSupported()) {
       toast({
@@ -238,20 +249,6 @@ export default function Layout({ className }: LayoutProps) {
     wsClient.deleteFile(fileId, user.uid);
   };
 
-  // Helper function to convert file to base64
-  const fileToBase64 = (file: File): Promise<string> => {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.readAsDataURL(file);
-      reader.onload = () => {
-        const result = reader.result as string;
-        // Remove the data:type/subtype;base64, prefix
-        const base64 = result.split(',')[1];
-        resolve(base64);
-      };
-      reader.onerror = error => reject(error);
-    });
-  };
 
   return (
     <div className={cn("min-h-screen flex flex-col bg-background", className)}>
