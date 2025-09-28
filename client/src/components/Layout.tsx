@@ -8,8 +8,10 @@ import { ThemeToggle } from './ThemeToggle';
 import Footer from './Footer';
 import UploadForm from './UploadForm';
 import FileList from './FileList';
+import DownloadDialog from './DownloadDialog';
 import { wsClient, type FileData } from '@/lib/websocket';
 import { useToast } from '@/hooks/use-toast';
+import { FileEncryption, type EncryptedFile } from '@/lib/encryption';
 
 interface User {
   uid: string;
@@ -27,6 +29,11 @@ export default function Layout({ className }: LayoutProps) {
   const [user, setUser] = useState<User | null>(null);
   const [activeTab, setActiveTab] = useState('dashboard');
   const [files, setFiles] = useState<FileData[]>([]);
+  const [downloadDialog, setDownloadDialog] = useState<{
+    isOpen: boolean;
+    fileId: string;
+    filename: string;
+  }>({ isOpen: false, fileId: '', filename: '' });
   const { toast } = useToast();
 
   // Convert FileData to the format expected by FileList component
@@ -102,18 +109,32 @@ export default function Layout({ className }: LayoutProps) {
       return;
     }
 
+    // Check if encryption is supported
+    if (!FileEncryption.isSupported()) {
+      toast({
+        title: "Error",
+        description: "Your browser doesn't support the required encryption features",
+        variant: "destructive"
+      });
+      return;
+    }
+
     try {
-      // Convert file to base64
-      const fileData = await fileToBase64(file);
+      // Encrypt the file using pattern and passphrase
+      const encryptedFile = await FileEncryption.encryptFile(file, pattern, passphrase || '');
       
-      // Upload file via WebSocket
+      // Upload encrypted file via WebSocket
       wsClient.uploadFile({
-        ownerUid: user.uid,
         username: username || (user.isAnonymous ? 'Anonymous' : user.displayName),
         originalFilename: file.name,
         mimetype: file.type || 'application/octet-stream',
         size: file.size,
-        fileData
+        encryptedData: JSON.stringify(encryptedFile)
+      });
+
+      toast({
+        title: "File Encrypted & Uploaded",
+        description: `${file.name} has been securely encrypted and uploaded`
       });
 
       // Switch to dashboard after upload
@@ -124,49 +145,84 @@ export default function Layout({ className }: LayoutProps) {
       console.error('Error uploading file:', error);
       toast({
         title: "Upload Error",
-        description: "Failed to upload file",
+        description: error instanceof Error ? error.message : "Failed to upload file",
         variant: "destructive"
       });
     }
   };
 
   const handleDownload = (fileId: string) => {
-    wsClient.setOnFileDownload((file) => {
-      try {
-        // Convert base64 back to blob and download
-        const byteCharacters = atob(file.fileData);
-        const byteNumbers = new Array(byteCharacters.length);
-        for (let i = 0; i < byteCharacters.length; i++) {
-          byteNumbers[i] = byteCharacters.charCodeAt(i);
-        }
-        const byteArray = new Uint8Array(byteNumbers);
-        const blob = new Blob([byteArray], { type: file.mimetype });
-        
-        // Create download link
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = file.originalFilename;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
+    // Find the file to get its name
+    const file = files.find(f => f.id === fileId);
+    if (!file) {
+      toast({
+        title: "Error",
+        description: "File not found",
+        variant: "destructive"
+      });
+      return;
+    }
 
-        toast({
-          title: "Download Complete",
-          description: `Downloaded ${file.originalFilename}`
-        });
-      } catch (error) {
-        console.error('Error downloading file:', error);
-        toast({
-          title: "Download Error",
-          description: "Failed to download file",
-          variant: "destructive"
-        });
-      }
+    // Open download dialog to get pattern/passphrase
+    setDownloadDialog({
+      isOpen: true,
+      fileId,
+      filename: file.originalFilename
     });
+  };
 
-    wsClient.downloadFile(fileId);
+  const handleDownloadWithAuth = async (pattern: number[], passphrase?: string) => {
+    try {
+      // Set up download handler
+      wsClient.setOnFileDownload(async (file) => {
+        try {
+          // Parse the encrypted file data
+          const encryptedFile: EncryptedFile = JSON.parse(file.encryptedData);
+          
+          // Decrypt the file
+          const decryptedFile = await FileEncryption.decryptFile(
+            encryptedFile,
+            pattern,
+            passphrase || '',
+            file.originalFilename,
+            file.mimetype
+          );
+          
+          // Create blob and download
+          const blob = new Blob([decryptedFile.data], { type: decryptedFile.mimetype });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = decryptedFile.originalFilename;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+
+          toast({
+            title: "Download Complete",
+            description: `Successfully decrypted and downloaded ${decryptedFile.originalFilename}`
+          });
+        } catch (error) {
+          console.error('Error decrypting file:', error);
+          toast({
+            title: "Decryption Failed",
+            description: "Invalid pattern/passphrase or corrupted file",
+            variant: "destructive"
+          });
+        }
+      });
+
+      // Request the file
+      wsClient.downloadFile(downloadDialog.fileId);
+    } catch (error) {
+      console.error('Error downloading file:', error);
+      toast({
+        title: "Download Error",
+        description: "Failed to download file",
+        variant: "destructive"
+      });
+    }
   };
 
   const handleDelete = (fileId: string) => {
@@ -343,6 +399,14 @@ export default function Layout({ className }: LayoutProps) {
       </main>
 
       <Footer />
+
+      {/* Download Dialog */}
+      <DownloadDialog
+        isOpen={downloadDialog.isOpen}
+        onClose={() => setDownloadDialog({ isOpen: false, fileId: '', filename: '' })}
+        onDownload={handleDownloadWithAuth}
+        filename={downloadDialog.filename}
+      />
     </div>
   );
 }
